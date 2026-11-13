@@ -2,13 +2,18 @@
 // Estado da campanha (Project Anna 2.0). Módulo puro: não depende do Kaboom.js.
 // Guarda o que precisa sobreviver à troca de cenas: fase atual, cronômetro GLOBAL e coxinhas coletadas.
 
-import { CAMPAIGN_TIME_LIMIT } from "./config.js";
+import { CAMPAIGN_TIME_LIMIT } from "./config.js?v=6.4.0";
+import { NPCS, NPC_IDS, HINT_MILESTONES, COMMON_DIALOGS, SECRET_EXAM_HINTS } from "./dialogs.js?v=6.4.0";
+
+// Cena inicial da campanha ao iniciar/reiniciar (Fase 0: Corredor da casa).
+export const FIRST_CAMPAIGN_SCENE = "fase0";
 
 // Ordem das fases de obstáculos da campanha (Casa -> Rua -> Rua Final).
 export const LEVEL_ORDER = ["casa", "rua", "rua_final"];
 
-// Cena exibida depois da última fase da lista (Prova Final / Quiz).
-export const AFTER_LAST_LEVEL_SCENE = "quiz";
+// Cena exibida imediatamente após concluir a Fase 3 (Chegada automática na fachada da UNICEPLAC -> Quiz).
+export const UNICEPLAC_ARRIVAL_SCENE = "chegada_uniceplac";
+export const AFTER_LAST_LEVEL_SCENE = UNICEPLAC_ARRIVAL_SCENE;
 
 // Colunas e linhas válidas e alcançáveis para posicionamento aleatório da coxinha em cada fase.
 export const COXINHA_VALID_COLS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
@@ -113,4 +118,94 @@ export function resetCampaign() {
 export function sceneAfter(levelId) {
   const next = LEVEL_ORDER[LEVEL_ORDER.indexOf(levelId) + 1];
   return next ?? AFTER_LAST_LEVEL_SCENE;
+}
+
+// =========================================================================
+// CONTADOR OCULTO DE MORTES E DESBLOQUEIO DE DICAS SECRETAS DA PROVA
+// =========================================================================
+// Mantido em objeto separado de `campaign` para NÃO ser zerado por `resetCampaign()`.
+// Armazenado apenas em memória durante a sessão (padrão do projeto, sem localStorage).
+export const deathProgress = {
+  deathCount: 0,
+  shownHints: [],
+  lastNpcId: null,
+  lastCommonText: null,
+  pendingDialog: null,
+};
+
+function pickNextNpcId(preferredNpcId = null) {
+  if (preferredNpcId && preferredNpcId !== deathProgress.lastNpcId) {
+    return preferredNpcId;
+  }
+  const candidates = NPC_IDS.filter((id) => id !== deathProgress.lastNpcId);
+  const pool = candidates.length > 0 ? candidates : NPC_IDS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function pickCommonDialog() {
+  let candidates = COMMON_DIALOGS.filter(
+    (d) => d.npcId !== deathProgress.lastNpcId && d.text !== deathProgress.lastCommonText
+  );
+  if (candidates.length === 0) {
+    candidates = COMMON_DIALOGS.filter((d) => d.text !== deathProgress.lastCommonText);
+  }
+  if (candidates.length === 0) {
+    candidates = COMMON_DIALOGS;
+  }
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+// Registra uma morte (obstáculo, timeout ou falha na prova) e prepara o diálogo de retorno na Fase 0.
+export function registerDeathAndPrepareDialog(reason = "collision") {
+  deathProgress.deathCount += 1;
+  const milestoneHint = HINT_MILESTONES[deathProgress.deathCount];
+
+  if (milestoneHint && !deathProgress.shownHints.includes(milestoneHint)) {
+    const hintDef = SECRET_EXAM_HINTS[milestoneHint];
+    const npcId = pickNextNpcId();
+    const npc = NPCS[npcId];
+    deathProgress.shownHints.push(milestoneHint);
+    deathProgress.lastNpcId = npcId;
+    deathProgress.pendingDialog = {
+      type: "secret_hint",
+      reason,
+      hintNumber: milestoneHint,
+      npcId,
+      npcName: npc.name,
+      balloonSprite: npc.balloonSprite,
+      text: hintDef.text,
+    };
+    return deathProgress.pendingDialog;
+  }
+
+  const chosen = pickCommonDialog();
+  const npc = NPCS[chosen.npcId];
+  deathProgress.lastNpcId = chosen.npcId;
+  deathProgress.lastCommonText = chosen.text;
+  deathProgress.pendingDialog = {
+    type: "common",
+    reason,
+    hintNumber: null,
+    npcId: chosen.npcId,
+    npcName: npc.name,
+    balloonSprite: npc.balloonSprite,
+    text: chosen.text,
+  };
+  return deathProgress.pendingDialog;
+}
+
+// Consome e limpa o diálogo pendente ao entrar na Fase 0.
+export function consumePendingDialog() {
+  const dialog = deathProgress.pendingDialog;
+  deathProgress.pendingDialog = null;
+  return dialog;
+}
+
+// Utilitário exclusivo para testes automatizados.
+export function resetDeathProgressForTests() {
+  deathProgress.deathCount = 0;
+  deathProgress.shownHints = [];
+  deathProgress.lastNpcId = null;
+  deathProgress.lastCommonText = null;
+  deathProgress.pendingDialog = null;
 }

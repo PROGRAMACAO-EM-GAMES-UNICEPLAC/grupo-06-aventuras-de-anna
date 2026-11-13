@@ -44,7 +44,7 @@ A campanha é dividida em **três fases de obstáculos** seguidas pela **Prova F
 * **Avançar (Cima):** `W` ou `Seta para Cima`
 * **Esquerda:** `A` ou `Seta para a Esquerda`
 * **Direita:** `D` ou `Seta para a Direita`
-* *Nota:* não é permitido recuar (`S` / `Seta para Baixo`).
+* *Nota:* não é permitido recuar (`S` / `Seta para Baixo`) afinal, ela está atrasada.
 
 ### Prova Final (Quiz)
 

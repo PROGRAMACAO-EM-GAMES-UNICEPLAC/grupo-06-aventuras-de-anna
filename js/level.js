@@ -15,8 +15,8 @@ import {
   LANE_RING,
   LEVEL_COMPLETE_BONUS,
   CLOCK_TIME_PENALTY,
-} from "./config.js";
-import { audio } from "./audio.js";
+} from "./config.js?v=6.4.0";
+import { audio } from "./audio.js?v=6.4.0";
 import {
   campaign,
   sceneAfter,
@@ -24,7 +24,7 @@ import {
   isCoxinhaCollected,
   getCollectedCoxinhaCount,
   hasAllCoxinhas,
-} from "./state.js";
+} from "./state.js?v=6.4.0";
 
 // Posição X (canto esquerdo) do obstáculo `index` da faixa `lane` no instante `t` (segundos).
 // Função pura: também é usada pelo verificador de justiça das fases.
@@ -49,106 +49,489 @@ export const levelDebug = {
 
 // Piso de cada ambiente. Cada fase usa os recursos do seu próprio kit visual, sem esticar texturas.
 function drawFloor(k, floor) {
-  if (floor === "casa") {
-    // Kit_piso_casa_lilas: ladrilhos A/B 80x80 em xadrez, sem margem nem escala.
-    for (let r = 0; r < ROWS; r++) {
+  // Helper: faixa de pista de asfalto contínua com divisórias tracejadas internas (Kit_pista_pixel)
+  const drawRoadBand = (y, numLanes) => {
+    const totalHeight = numLanes * GRID_SIZE;
+    let remaining = totalHeight;
+    let offsetY = 0;
+    while (remaining > 0) {
+      const sliceH = Math.min(320, remaining);
+      k.add([
+        k.sprite("rua_asfalto_base", { quad: k.quad(0, 0, 1, sliceH / 320) }),
+        k.pos(0, y + offsetY),
+        k.z(0),
+      ]);
+      remaining -= sliceH;
+      offsetY += sliceH;
+    }
+    for (let laneIdx = 1; laneIdx < numLanes; laneIdx++) {
+      const dashY = y + laneIdx * GRID_SIZE - 2;
       for (let c = 0; c < COLS; c++) {
-        k.add([
-          k.sprite((c + r) % 2 === 0 ? "casa_piso_a" : "casa_piso_b"),
-          k.pos(c * GRID_SIZE, r * GRID_SIZE),
-          k.z(0),
-        ]);
+        k.add([k.sprite("rua_tracejado"), k.pos(c * GRID_SIZE, dashY), k.z(1)]);
       }
     }
+  };
+
+  if (floor === "casa") {
+    // Fase 1 — Saída da Casa:
+    // - Linha 0 (y=0..80): calçada residencial final com faixa superior de grama e vegetação lateral.
+    // - Linhas 1..7 (y=80..640): pista de 7 faixas de asfalto com divisórias tracejadas.
+    // - Linha 8 (y=640..720): calçada residencial inicial com caminho central alinhado às colunas 7 e 8.
+    k.add([k.sprite("calcada_fase1_final"), k.pos(0, 0 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(1 * GRID_SIZE, 7);
+    k.add([k.sprite("calcada_fase1_inicial"), k.pos(0, 8 * GRID_SIZE), k.z(0)]);
   } else if (floor === "rua") {
-    // Kit_calcada_rio_asfalto: calçada de 80px composta por borda superior (12px),
-    // recorte 1:1 do piso de pedra (56px) e borda inferior contínua (12px), sem distorção.
-    const drawSidewalk80 = (y) => {
-      k.add([k.sprite("calcada_borda_sup"), k.pos(0, y), k.z(0)]);
-      k.add([
-        k.sprite("calcada_rio_piso", { quad: k.quad(0, 0, 1, 56 / 136) }),
-        k.pos(0, y + 12),
-        k.z(0),
-      ]);
-      k.add([k.sprite("calcada_borda_inf"), k.pos(0, y + 68), k.z(0)]);
-    };
-
-    // Kit_pista_pixel: pista de 3 faixas (240px) usando recorte 1:1 de asfalto_1280x320
-    // e separadores tracejados (80x6) somente entre as faixas internas (+78 e +158).
-    const drawRoad240 = (y) => {
-      k.add([
-        k.sprite("rua_asfalto_base", { quad: k.quad(0, 0, 1, 240 / 320) }),
-        k.pos(0, y),
-        k.z(0),
-      ]);
-      for (let c = 0; c < COLS; c++) {
-        k.add([k.sprite("rua_tracejado"), k.pos(c * GRID_SIZE, y + 78), k.z(1)]);
-        k.add([k.sprite("rua_tracejado"), k.pos(c * GRID_SIZE, y + 158), k.z(1)]);
-      }
-    };
-
-    // Calçadas seguras (linhas 0, 4 e 8) e pistas perigosas (linhas 1..3 e 5..7)
-    drawSidewalk80(0 * GRID_SIZE);
-    drawRoad240(1 * GRID_SIZE);
-    drawSidewalk80(4 * GRID_SIZE);
-    drawRoad240(5 * GRID_SIZE);
-    drawSidewalk80(8 * GRID_SIZE);
+    // Fase 2 — Rua:
+    // - Calçadas urbanas com vegetação lateral nas linhas seguras 0, 4 e 8.
+    // - Pistas de 3 faixas de asfalto com divisórias tracejadas nas linhas 1..3 e 5..7.
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 0 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(1 * GRID_SIZE, 3);
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 4 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(5 * GRID_SIZE, 3);
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 8 * GRID_SIZE), k.z(0)]);
   } else if (floor === "rua_final") {
-    // Kit_calcada_rio_asfalto: calçada de 80px (12px borda sup + 56px piso 1:1 + 12px borda inf)
-    const drawSidewalk80 = (y) => {
-      k.add([k.sprite("calcada_borda_sup"), k.pos(0, y), k.z(0)]);
-      k.add([
-        k.sprite("calcada_rio_piso", { quad: k.quad(0, 0, 1, 56 / 136) }),
-        k.pos(0, y + 12),
-        k.z(0),
-      ]);
-      k.add([k.sprite("calcada_borda_inf"), k.pos(0, y + 68), k.z(0)]);
-    };
-
-    // Kit_calcada_faculdade: calçada final da faculdade (linha 0) em recorte 1:1 (metade inferior 1280x80)
-    // preservando canteiros laterais, entrada central da faculdade e meio-fio inferior.
-    k.add([
-      k.sprite("bg_faculdade", { quad: k.quad(0, 0.5, 1, 0.5) }),
-      k.pos(0, 0),
-      k.z(0),
-    ]);
-
-    // Kit_pista_pixel: pistas de 2 faixas (160px) com separador tracejado interno (+78)
-    const drawRoad160 = (y) => {
-      k.add([
-        k.sprite("rua_asfalto_base", { quad: k.quad(0, 0, 1, 160 / 320) }),
-        k.pos(0, y),
-        k.z(0),
-      ]);
-      for (let c = 0; c < COLS; c++) {
-        k.add([k.sprite("rua_tracejado"), k.pos(c * GRID_SIZE, y + 78), k.z(1)]);
-      }
-    };
-
-    // Kit_pista_pixel: faixa expressa final de 1 faixa (80px) em recorte 1:1
-    const drawRoad80 = (y) => {
-      k.add([
-        k.sprite("rua_asfalto_base", { quad: k.quad(0, 0, 1, 80 / 320) }),
-        k.pos(0, y),
-        k.z(0),
-      ]);
-    };
-
-    // Estrutura: Calçada final (0) <- Asfalto (1) <- Calçada 2 (2) <- Asfalto (3,4) <- Calçada 1 (5) <- Asfalto (6,7) <- Calçada inicial (8)
-    drawRoad80(1 * GRID_SIZE);
-    drawSidewalk80(2 * GRID_SIZE);
-    drawRoad160(3 * GRID_SIZE);
-    drawSidewalk80(5 * GRID_SIZE);
-    drawRoad160(6 * GRID_SIZE);
-    drawSidewalk80(8 * GRID_SIZE);
+    // Fase 3 — Rua Final:
+    // - Linha 0: calçada final da faculdade (acesso central nas colunas 7 e 8 + canteiros floridos 160x64).
+    // - Linha 1: faixa expressa final de asfalto (1 faixa).
+    // - Linhas 2, 5 e 8: calçadas urbanas seguras com vegetação lateral.
+    // - Linhas 3..4 e 6..7: pistas de 2 faixas de asfalto com divisórias tracejadas.
+    k.add([k.sprite("calcada_faculdade_80"), k.pos(0, 0 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(1 * GRID_SIZE, 1);
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 2 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(3 * GRID_SIZE, 2);
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 5 * GRID_SIZE), k.z(0)]);
+    drawRoadBand(6 * GRID_SIZE, 2);
+    k.add([k.sprite("calcada_urbana"), k.pos(0, 8 * GRID_SIZE), k.z(0)]);
   }
 }
 
 // Rótulo com fundo escuro (o piso é claro e o texto claro sumiria).
-function addLabel(k, text, x, y, size = 16) {
+export function addLabel(k, text, x, y, size = 16, fixed = false) {
   const width = k.formatText({ text, size }).width + 24;
-  k.add([k.rect(width, size + 14, { radius: 6 }), k.pos(x, y), k.color(18, 24, 38), k.opacity(0.85), k.z(15)]);
-  k.add([k.text(text, { size }), k.pos(x + 12, y + 7), k.color(...PALETTE.textLight), k.z(16)]);
+  const fixedComp = fixed ? [k.fixed()] : [];
+  k.add([k.rect(width, size + 14, { radius: 6 }), k.pos(x, y), k.color(18, 24, 38), k.opacity(0.85), k.z(15), ...fixedComp, "hudElement"]);
+  k.add([k.text(text, { size }), k.pos(x + 12, y + 7), k.color(...PALETTE.textLight), k.z(16), ...fixedComp, "hudElement", "hudLabelText"]);
+}
+
+// Mensagem temporária (3.0s) exibida quando o jogador pressiona S tentando andar para trás nas fases jogáveis.
+export const BACKWARD_WARNING_TEXT = "Pra trás não. já está muito atrasada!!!!";
+export const BACKWARD_WARNING_DURATION = 3.0;
+
+export function setupBackwardWarning(k, { isAllowed = () => true, fixed = false } = {}) {
+  let activeNodes = [];
+  let remaining = 0;
+
+  function clearWarning() {
+    if (activeNodes.length > 0) {
+      activeNodes.forEach((n) => k.destroy(n));
+      activeNodes = [];
+    }
+    remaining = 0;
+    levelDebug.backwardWarningVisible = false;
+    levelDebug.backwardWarningText = null;
+    levelDebug.backwardWarningRemaining = 0;
+  }
+
+  clearWarning();
+
+  k.onKeyPress("s", () => {
+    if (!isAllowed()) return;
+    if (activeNodes.length > 0 || remaining > 0) return;
+
+    const size = 18;
+    const width = k.formatText({ text: BACKWARD_WARNING_TEXT, size }).width + 32;
+    const height = size + 20;
+    const x = Math.round((GAME_WIDTH - width) / 2);
+    const y = 84;
+    const fixedComp = fixed ? [k.fixed()] : [];
+
+    const bg = k.add([
+      k.rect(width, height, { radius: 8 }),
+      k.pos(x, y),
+      k.color(18, 24, 38),
+      k.opacity(0.92),
+      k.outline(2, PALETTE.annaBody),
+      k.z(30),
+      ...fixedComp,
+      "backwardWarning",
+      "backwardWarningBg",
+    ]);
+    const txt = k.add([
+      k.text(BACKWARD_WARNING_TEXT, { size }),
+      k.pos(x + 16, y + 10),
+      k.color(...PALETTE.textLight),
+      k.z(31),
+      ...fixedComp,
+      "backwardWarning",
+      "backwardWarningText",
+    ]);
+
+    activeNodes = [bg, txt];
+    remaining = BACKWARD_WARNING_DURATION;
+    levelDebug.backwardWarningVisible = true;
+    levelDebug.backwardWarningText = BACKWARD_WARNING_TEXT;
+    levelDebug.backwardWarningRemaining = remaining;
+    levelDebug.backwardWarningCount = (levelDebug.backwardWarningCount || 0) + 1;
+  });
+
+  k.onUpdate(() => {
+    if (remaining <= 0) return;
+    remaining -= k.dt();
+    levelDebug.backwardWarningRemaining = Math.max(0, remaining);
+    if (remaining <= 0) {
+      clearWarning();
+    }
+  });
+
+  k.onSceneLeave(() => {
+    clearWarning();
+  });
+
+  return { clearWarning };
+}
+
+// Estado e sprite de Augusto no HUD (Easter egg das coxinhas: 36x36 px, oculto em 0 coletas).
+export function getAugustoHudState(coxinhaCount) {
+  if (coxinhaCount >= 3) {
+    return { visible: true, state: "03_coroa", sprite: "hud_augusto_03_coroa" };
+  }
+  if (coxinhaCount === 2) {
+    return { visible: true, state: "02_duas_coxinhas", sprite: "hud_augusto_02_duas_coxinhas" };
+  }
+  if (coxinhaCount === 1) {
+    return { visible: true, state: "01_uma_coxinha", sprite: "hud_augusto_01_uma_coxinha" };
+  }
+  return { visible: false, state: "00_oculto", sprite: "hud_augusto_01_uma_coxinha" };
+}
+
+// Estado e sprite de Mateus no HUD (Cronômetro: 40x40 px).
+// - 01_calmo: tempo restante > 30 segundos
+// - 02_impaciente: tempo restante > 10 e <= 30 segundos
+// - 03_alarme: tempo restante <= 10 segundos
+export function getMateusHudState(timeLeft) {
+  if (timeLeft <= 10) {
+    return { state: "03_alarme", sprite: "hud_mateus_03_alarme" };
+  }
+  if (timeLeft <= 30) {
+    return { state: "02_impaciente", sprite: "hud_mateus_02_impaciente" };
+  }
+  return { state: "01_calmo", sprite: "hud_mateus_01_calmo" };
+}
+
+// HUD compartilhada entre a Fase 0 e as fases de travessia (Etapa 2.6: Augusto, Kelly + barra de volume e Mateus + cronômetro).
+export function createStageHud(k, { levelName, timeLeft, coxinhaCount, fixed = false }) {
+  const fixedComp = fixed ? [k.fixed()] : [];
+
+  // 1. Título da fase (à esquerda do bloco do cronômetro, sem sobrepor elementos do HUD ou do corredor)
+  const titleX = GAME_WIDTH - 592; // 688
+  addLabel(k, levelName, titleX, 15, 14, fixed);
+
+  // 2. Seção do Cronômetro + Augusto (canto superior direito: x = 920..1260, y = 12..62)
+  const timerBoxX = GAME_WIDTH - 360; // 920
+  const timerBoxY = 12;
+  const timerBoxW = 340;
+  const timerBoxH = 50;
+
+  k.add([
+    k.rect(timerBoxW, timerBoxH, { radius: 8 }),
+    k.pos(timerBoxX, timerBoxY),
+    k.color(18, 24, 38),
+    k.outline(2, PALETTE.annaBody),
+    k.z(20),
+    ...fixedComp,
+    "hudElement",
+    "hudTimerBox",
+  ]);
+
+  const mateusX = timerBoxX + 10; // 930
+  const mateusY = timerBoxY + 5;  // 17 (40x40 px centralizado verticalmente na caixa de 50px)
+  const mateusInitial = getMateusHudState(timeLeft);
+  const mateusIcon = k.add([
+    k.sprite(mateusInitial.sprite, { width: 40, height: 40 }),
+    k.pos(mateusX, mateusY),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudMateusIcon",
+  ]);
+
+  const timerText = k.add([
+    k.text(`TEMPO: ${Math.ceil(timeLeft)}s`, { size: 22 }),
+    k.pos(timerBoxX + 60, timerBoxY + 13), // 980, 25
+    k.color(...PALETTE.timerNormal),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudTimerText",
+  ]);
+
+  let currentMateusState = null;
+  function updateTimer(newTimeLeft) {
+    const st = getMateusHudState(newTimeLeft);
+    if (st.state !== currentMateusState) {
+      currentMateusState = st.state;
+      mateusIcon.use(k.sprite(st.sprite, { width: 40, height: 40 }));
+      mateusIcon.pos.x = mateusX;
+      mateusIcon.pos.y = mateusY;
+    }
+
+    timerText.text = `TEMPO: ${Math.ceil(newTimeLeft)}s`;
+    if (newTimeLeft <= 10) timerText.color = k.rgb(...PALETTE.timerCritical);
+    else if (newTimeLeft <= 30) timerText.color = k.rgb(...PALETTE.timerWarning);
+    else timerText.color = k.rgb(...PALETTE.timerNormal);
+
+    levelDebug.hudMateus = {
+      state: st.state,
+      sprite: st.sprite,
+      timeLeft: newTimeLeft,
+      displayedSeconds: Math.ceil(newTimeLeft),
+      x: mateusX,
+      y: mateusY,
+      width: 40,
+      height: 40,
+    };
+  }
+  updateTimer(timeLeft);
+
+  // 3. Augusto (Easter egg das coxinhas: 36x36 px nativos, posicionado no espaço livre à direita do bloco do cronômetro)
+  // Fica fixo em (1212, 19) mesmo quando oculto (coxinhaCount === 0), sem contador ou texto sobre coxinhas.
+  const augustoSlotX = timerBoxX + timerBoxW - 48; // 1212 (x = 1212..1248, dentro do bloco 920..1260 com 12px de margem direita)
+  const augustoSlotY = timerBoxY + 7;              // 19   (36x36 px centralizado verticalmente na caixa de 50px)
+  const augustoInitial = getAugustoHudState(coxinhaCount);
+  const augustoIcon = k.add([
+    k.sprite(augustoInitial.sprite, { width: 36, height: 36 }),
+    k.pos(augustoSlotX, augustoSlotY),
+    k.opacity(augustoInitial.visible ? 1 : 0),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudAugustoIcon",
+  ]);
+
+  function updateAugusto(newCount) {
+    const st = getAugustoHudState(newCount);
+    augustoIcon.use(k.sprite(st.sprite, { width: 36, height: 36 }));
+    augustoIcon.pos.x = augustoSlotX;
+    augustoIcon.pos.y = augustoSlotY;
+    augustoIcon.opacity = st.visible ? 1 : 0;
+    levelDebug.hudAugusto = {
+      visible: st.visible,
+      state: st.state,
+      sprite: st.sprite,
+      x: augustoSlotX,
+      y: augustoSlotY,
+      width: 36,
+      height: 36,
+    };
+  }
+  updateAugusto(coxinhaCount);
+
+  // 4. Seção de Áudio: posicionada diretamente abaixo do bloco do cronômetro, mantendo alinhamento visual (x = 920..1260, y = 68..102)
+  // Contém Kelly (32x32 px nativos) + "[M] Áudio" + Barra deslizante (0% a 100%) + Percentual
+  const audioBoxX = timerBoxX; // 920 (alinhado à esquerda com o bloco do cronômetro)
+  const audioBoxY = timerBoxY + timerBoxH + 6; // 68 (diretamente abaixo do cronômetro)
+  const audioBoxW = timerBoxW; // 340 (mesma largura do bloco do cronômetro)
+  const audioBoxH = 34;
+
+  k.add([
+    k.rect(audioBoxW, audioBoxH, { radius: 6 }),
+    k.pos(audioBoxX, audioBoxY),
+    k.color(18, 24, 38),
+    k.opacity(0.92),
+    k.outline(1, PALETTE.annaBody),
+    k.z(20),
+    ...fixedComp,
+    "hudElement",
+    "hudAudioBox",
+  ]);
+
+  const kellyX = audioBoxX + 8; // 928
+  const kellyY = audioBoxY + 1; // 69 (32x32 px encaixado na barra de 34px)
+  const readVolumePercent = () =>
+    typeof audio.getVolumePercent === "function" ? audio.getVolumePercent() : audio.isMuted ? 0 : 100;
+  const readKellyState = () => {
+    if (typeof audio.getKellyState === "function") return audio.getKellyState();
+    const pct = readVolumePercent();
+    if (audio.isMuted || pct <= 0) return { state: "03_triste", sprite: "hud_kelly_03_triste" };
+    if (pct < 50) return { state: "02_normal", sprite: "hud_kelly_02_normal" };
+    return { state: "01_vigorosa", sprite: "hud_kelly_01_vigorosa" };
+  };
+
+  const kellyInitial = readKellyState();
+  const kellyIcon = k.add([
+    k.sprite(kellyInitial.sprite, { width: 32, height: 32 }),
+    k.pos(kellyX, kellyY),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudKellyIcon",
+  ]);
+
+  k.add([
+    k.text("[M] Áudio", { size: 12 }),
+    k.pos(audioBoxX + 46, audioBoxY + 11),
+    k.color(...PALETTE.textLight),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudAudioLabel",
+  ]);
+
+  // Barra deslizante de volume (0% a 100%)
+  const sliderX = audioBoxX + 132; // 1052
+  const sliderY = audioBoxY + 12;  // 80
+  const sliderW = 128;
+  const sliderH = 10;
+
+  k.add([
+    k.rect(sliderW, sliderH, { radius: 5 }),
+    k.pos(sliderX, sliderY),
+    k.color(38, 48, 74),
+    k.outline(1, [92, 53, 138]),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudVolumeTrack",
+  ]);
+
+  const sliderFill = k.add([
+    k.rect(sliderW, sliderH, { radius: 5 }),
+    k.pos(sliderX, sliderY),
+    k.color(...PALETTE.accentSuccess),
+    k.z(22),
+    ...fixedComp,
+    "hudElement",
+    "hudVolumeFill",
+  ]);
+
+  const sliderThumb = k.add([
+    k.rect(8, 16, { radius: 3 }),
+    k.pos(sliderX, sliderY - 3),
+    k.color(...PALETTE.textLight),
+    k.outline(1, PALETTE.annaBody),
+    k.z(23),
+    ...fixedComp,
+    "hudElement",
+    "hudVolumeThumb",
+  ]);
+
+  const volumePercentText = k.add([
+    k.text("100%", { size: 12 }),
+    k.pos(sliderX + sliderW + 12, audioBoxY + 11),
+    k.color(...PALETTE.textLight),
+    k.z(21),
+    ...fixedComp,
+    "hudElement",
+    "hudVolumeText",
+  ]);
+
+  function syncAudioHud() {
+    const pct = readVolumePercent();
+    const kellyState = readKellyState();
+    kellyIcon.use(k.sprite(kellyState.sprite, { width: 32, height: 32 }));
+    kellyIcon.pos.x = kellyX;
+    kellyIcon.pos.y = kellyY;
+
+    const fillW = Math.round((pct / 100) * sliderW);
+    sliderFill.width = Math.max(0, fillW);
+    sliderFill.opacity = pct > 0 ? 1 : 0;
+    sliderThumb.pos.x = Math.round(sliderX + (pct / 100) * sliderW - 4);
+    volumePercentText.text = `${pct}%`;
+
+    levelDebug.hudKelly = {
+      state: kellyState.state,
+      sprite: kellyState.sprite,
+      volume: pct,
+      isMuted: audio.isMuted,
+      x: kellyX,
+      y: kellyY,
+      width: 32,
+      height: 32,
+    };
+    levelDebug.hudVolumeSlider = {
+      x: sliderX,
+      y: sliderY,
+      width: sliderW,
+      height: sliderH,
+      thumbX: sliderThumb.pos.x,
+      value: pct,
+      boxX: audioBoxX,
+      boxY: audioBoxY,
+      boxWidth: audioBoxW,
+      boxHeight: audioBoxH,
+    };
+    levelDebug.hudTimerBox = {
+      x: timerBoxX,
+      y: timerBoxY,
+      width: timerBoxW,
+      height: timerBoxH,
+    };
+  }
+  syncAudioHud();
+
+  const unsubscribeAudio =
+    typeof audio.onChange === "function"
+      ? audio.onChange(() => {
+          syncAudioHud();
+        })
+      : () => {};
+
+  // Interação de mouse/arraste na barra de volume (acompanha automaticamente a escala do canvas via k.mousePos())
+  let isDraggingSlider = false;
+
+  function applySliderFromMouseX(mx) {
+    const ratio = (mx - sliderX) / sliderW;
+    const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    if (typeof audio.setVolumePercent === "function") {
+      audio.setVolumePercent(pct);
+    }
+    syncAudioHud();
+  }
+
+  k.onMousePress("left", () => {
+    const mp = k.mousePos();
+    // Clique no ícone da Kelly alterna mute/unmute
+    if (mp.x >= kellyX && mp.x <= kellyX + 32 && mp.y >= kellyY && mp.y <= kellyY + 32) {
+      audio.toggleMute();
+      return;
+    }
+    // Clique na área da barra de volume inicia o arraste e aplica o valor
+    if (mp.x >= sliderX - 6 && mp.x <= sliderX + sliderW + 6 && mp.y >= audioBoxY && mp.y <= audioBoxY + audioBoxH) {
+      isDraggingSlider = true;
+      applySliderFromMouseX(mp.x);
+    }
+  });
+
+  k.onMouseMove(() => {
+    if (!isDraggingSlider) return;
+    if (!k.isMouseDown("left")) {
+      isDraggingSlider = false;
+      return;
+    }
+    const mp = k.mousePos();
+    applySliderFromMouseX(mp.x);
+  });
+
+  k.onMouseRelease("left", () => {
+    isDraggingSlider = false;
+  });
+
+  // Atalhos adicionais de teclado para ajuste fino da barra de volume ([ , ] / [ . ] e PageDown / PageUp)
+  const adjustVol = (delta) => {
+    if (typeof audio.adjustVolume === "function") audio.adjustVolume(delta);
+  };
+  k.onKeyPress(",", () => adjustVol(-5));
+  k.onKeyPress("<", () => adjustVol(-5));
+  k.onKeyPress(".", () => adjustVol(5));
+  k.onKeyPress(">", () => adjustVol(5));
+  k.onKeyPress("pagedown", () => adjustVol(-10));
+  k.onKeyPress("pageup", () => adjustVol(10));
+
+  k.onSceneLeave(() => {
+    unsubscribeAudio();
+  });
+
+  return { timerText, updateTimer, updateAugusto, syncAudioHud };
 }
 
 export function registerLevel(k, def) {
@@ -177,94 +560,19 @@ export function registerLevel(k, def) {
     campaign.levelId = def.id;
     audio.playMusic();
 
-    // 1. Cenário
+    // 1. Cenário (limpo, sem rótulos de localização das calçadas)
     drawFloor(k, def.floor);
 
-    // Zona de chegada (pulsa suavemente), calçada intermediária (se houver) e zona de início
-    const goalZone = k.add([
-      k.rect(GAME_WIDTH, GRID_SIZE),
-      k.pos(0, def.goalRow * GRID_SIZE),
-      k.color(...PALETTE.accentSuccess),
-      k.opacity(0.3),
-      k.z(1),
-    ]);
-    goalZone.onUpdate(() => {
-      goalZone.opacity = 0.24 + 0.1 * Math.sin(k.time() * 4);
+    // 1b. Feedback temporário de 3s ao pressionar [S] tentando andar para trás
+    setupBackwardWarning(k, { isAllowed: () => active, fixed: false });
+
+    // 2. HUD: cronômetro global (Mateus) + nome da fase + Augusto (easter egg) + Kelly (áudio + barra de volume)
+    const { updateTimer, updateAugusto } = createStageHud(k, {
+      levelName: def.name,
+      timeLeft: campaign.timeLeft,
+      coxinhaCount: getCollectedCoxinhaCount(),
+      fixed: false,
     });
-    if (typeof def.middleSafeRow === "number") {
-      k.add([
-        k.rect(GAME_WIDTH, GRID_SIZE),
-        k.pos(0, def.middleSafeRow * GRID_SIZE),
-        k.color(...PALETTE.safeZoneMiddle),
-        k.opacity(0.14),
-        k.z(1),
-      ]);
-      if (def.middleLabel) {
-        addLabel(k, def.middleLabel, 20, def.middleSafeRow * GRID_SIZE + 24, 14);
-      }
-    }
-    if (Array.isArray(def.middleSafeRows)) {
-      def.middleSafeRows.forEach((ms) => {
-        k.add([
-          k.rect(GAME_WIDTH, GRID_SIZE),
-          k.pos(0, ms.row * GRID_SIZE),
-          k.color(...PALETTE.safeZoneMiddle),
-          k.opacity(0.14),
-          k.z(1),
-        ]);
-        if (ms.label) {
-          addLabel(k, ms.label, 20, ms.row * GRID_SIZE + 24, 14);
-        }
-      });
-    }
-    k.add([
-      k.rect(GAME_WIDTH, GRID_SIZE),
-      k.pos(0, def.startRow * GRID_SIZE),
-      k.color(...PALETTE.annaBody),
-      k.opacity(0.18),
-      k.z(1),
-    ]);
-    addLabel(k, def.goalLabel, 20, def.goalRow * GRID_SIZE + 24, 18);
-    addLabel(k, def.startLabel, 20, def.startRow * GRID_SIZE + 24, 14);
-
-    // 2. HUD: cronômetro global + nome da fase
-    k.add([
-      k.rect(340, 50, { radius: 8 }),
-      k.pos(GAME_WIDTH - 360, 15),
-      k.color(18, 24, 38),
-      k.outline(2, PALETTE.annaBody),
-      k.z(20),
-    ]);
-    k.add([k.sprite("relogio_hud", { width: 32, height: 32 }), k.pos(GAME_WIDTH - 350, 24), k.z(21)]);
-    const timerText = k.add([
-      k.text(`TEMPO: ${Math.ceil(campaign.timeLeft)}s`, { size: 22 }),
-      k.pos(GAME_WIDTH - 305, 28),
-      k.color(...PALETTE.timerNormal),
-      k.z(21),
-    ]);
-    // Rótulos ficam na linha da saída (sem obstáculos) para nunca esconder uma bolha.
-    addLabel(k, def.name, GAME_WIDTH - 560, 14, 14);
-    addLabel(k, "[M] Áudio", GAME_WIDTH - 560, 46, 12);
-
-    // Indicador discreto de coxinhas coletadas no HUD (Marco 6)
-    k.add([
-      k.rect(185, 32, { radius: 6 }),
-      k.pos(GAME_WIDTH - 758, 14),
-      k.color(18, 24, 38),
-      k.opacity(0.88),
-      k.z(15),
-    ]);
-    k.add([
-      k.sprite("coxinha", { width: 22, height: 22 }),
-      k.pos(GAME_WIDTH - 750, 19),
-      k.z(16),
-    ]);
-    const coxinhaHudText = k.add([
-      k.text(`COXINHAS: ${getCollectedCoxinhaCount()}/3`, { size: 14 }),
-      k.pos(GAME_WIDTH - 722, 23),
-      k.color(...(getCollectedCoxinhaCount() > 0 ? PALETTE.accentSuccess : PALETTE.textLight)),
-      k.z(16),
-    ]);
 
     // 2b. Coxinha colecionável da fase (1 por fase, posição aleatória válida e alcançável).
     // Ignorada completamente pelos inimigos; apenas Anna interage com ela.
@@ -294,32 +602,19 @@ export function registerLevel(k, def) {
         return;
       }
       cox.collected = true;
-      const collectX = cox.pos.x;
-      const collectY = cox.pos.y;
       collectCoxinha(def.id);
       k.destroy(cox);
       coxinhaObj = null;
+
+      if (typeof audio.playCollect === "function") {
+        audio.playCollect();
+      }
 
       const count = getCollectedCoxinhaCount();
       levelDebug.coxinhasCollected = count;
       levelDebug.allCoxinhas = hasAllCoxinhas();
       if (levelDebug.coxinha) levelDebug.coxinha.collected = true;
-      coxinhaHudText.text = `COXINHAS: ${count}/3`;
-      coxinhaHudText.color = k.rgb(...PALETTE.accentSuccess);
-
-      // Breve indicação visual discreta no local da coleta
-      const pop = k.add([
-        k.text(`+1 COXINHA (${count}/3)`, { size: 14 }),
-        k.pos(Math.max(10, Math.min(GAME_WIDTH - 160, collectX - 30)), Math.max(10, collectY - 8)),
-        k.color(255, 224, 130),
-        k.z(25),
-      ]);
-      let elapsed = 0;
-      pop.onUpdate(() => {
-        elapsed += k.dt();
-        pop.pos.y -= 28 * k.dt();
-        if (elapsed >= 0.65) k.destroy(pop);
-      });
+      updateAugusto(count);
     }
 
     // 3. Anna
@@ -362,10 +657,10 @@ export function registerLevel(k, def) {
       if (row === def.goalRow) {
         active = false;
         levelDebug.active = false;
-        campaign.timeLeft += LEVEL_COMPLETE_BONUS; // provisório: bônus ainda é 0
+        campaign.timeLeft += LEVEL_COMPLETE_BONUS; // bônus de +8s aplicado exatamente uma vez
         const nextScene = sceneAfter(def.id);
-        if (nextScene === "quiz") {
-          k.go("quiz", { remainingTime: Math.ceil(campaign.timeLeft) });
+        if (nextScene === "quiz" || nextScene === "chegada_uniceplac") {
+          k.go(nextScene, { remainingTime: Math.ceil(campaign.timeLeft) });
         } else {
           k.go(nextScene);
         }
@@ -398,10 +693,7 @@ export function registerLevel(k, def) {
     });
 
     function updateTimerHud() {
-      timerText.text = `TEMPO: ${Math.ceil(campaign.timeLeft)}s`;
-      if (campaign.timeLeft <= 10) timerText.color = k.rgb(...PALETTE.timerCritical);
-      else if (campaign.timeLeft <= 25) timerText.color = k.rgb(...PALETTE.timerWarning);
-      else timerText.color = k.rgb(...PALETTE.timerNormal);
+      updateTimer(campaign.timeLeft);
     }
 
     // 6. Atualização: cronômetro global e obstáculos
@@ -477,8 +769,9 @@ export function registerLevel(k, def) {
 
       active = false;
       levelDebug.active = false;
-      audio.playHit(obs.enemyType);
-      k.go("gameover", { reason: "collision" });
+      const enemyType = obs.enemyType === "sono" ? "sono" : "onibus";
+      audio.playHit(enemyType);
+      k.go("gameover", { reason: "collision", enemyType });
     });
   });
 }

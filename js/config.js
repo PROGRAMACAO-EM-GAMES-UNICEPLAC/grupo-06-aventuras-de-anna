@@ -12,12 +12,12 @@ export const COLS = 16;
 export const ROWS = 9;
 
 // ---------------------------------------------------------------
-// CAMPANHA 2.0 — cronômetro global, bônus de fase e penalidade (Balanceamento Definitivo — Marco 8)
-// - CAMPAIGN_TIME_LIMIT: 75s iniciais para atravessar as três fases de obstáculos.
+// CAMPANHA 2.0 — cronômetro global, bônus de fase e penalidade (Etapa 2.6)
+// - CAMPAIGN_TIME_LIMIT: 60s iniciais para atravessar as três fases de obstáculos.
 // - LEVEL_COMPLETE_BONUS: +8s concedidos ao concluir cada fase (recompensa de progressão).
 // - CLOCK_TIME_PENALTY: -7s subtraídos ao colidir com um relógio inimigo na Rua ou Rua Final.
 // ---------------------------------------------------------------
-export const CAMPAIGN_TIME_LIMIT = 75;
+export const CAMPAIGN_TIME_LIMIT = 60;
 export const LEVEL_COMPLETE_BONUS = 8;
 export const CLOCK_TIME_PENALTY = 7;
 
@@ -89,13 +89,13 @@ export const LANE_RING = GAME_WIDTH + 2 * LANE_MARGIN;  // comprimento do anel d
 export const LEVELS = {
   casa: {
     id: "casa",
-    name: "FASE 1 — CASA",
+    name: "FASE 1 — SAÍDA DE CASA",
     floor: "casa",
     startCol: 8,
     startRow: 8,
     goalRow: 0,
-    startLabel: "QUARTO (INÍCIO)",
-    goalLabel: "SAÍDA DA CASA",
+    startLabel: "PORTÃO DE CASA",
+    goalLabel: "CALÇADA DA RUA",
     // Somente bolhas de sono. Dificuldade moderada (Marco 3.1):
     // Velocidades reduzidas (130-220 px/s) e densidade equilibrada (3-4 por faixa)
     lanes: [
@@ -215,7 +215,7 @@ export const CUTSCENES = {
       {
         location: "SAÍDA DA FACULDADE",
         speaker: "NARRADOR",
-        text: "O semestre está salvo! Mas Anna lembra que ainda ficaram algumas coxinhas pelo caminho... Será possível coletar todas as três na mesma jornada?",
+        text: "O semestre está salvo!",
       },
     ],
   },

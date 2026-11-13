@@ -1,20 +1,33 @@
 // Project Anna — js/cutscenes.js
-// Sistema narrativo de Cutscenes e Finais Normal e Secreto (Marco 7 — Project Anna 2.0).
-// - Cutscene Normal -> Final Normal: quando Anna conclui o Quiz com menos de 3 coxinhas (< 3/3).
-// - Cutscene Secreta -> Final Secreto: quando Anna conclui o Quiz tendo coletado as 3 coxinhas (3/3) na mesma tentativa.
-//
-// Nota sobre recursos gráficos:
-// As ilustrações dedicadas finais ("tela de vitória" e "tela da coxinha" listadas em OQ FALTA.docx)
-// ainda estão pendentes de entrega artística externa. Este módulo utiliza composições visuais
-// provisórias construídas exclusivamente com os sprites e pisos pixel art já aprovados no projeto.
+// Sistema narrativo de Cutscenes e Finais Normal e Secreto.
+// - Cutscene Normal -> Final Normal (`Vitoria.png`): quando Anna conclui o Quiz com menos de 3 coxinhas (< 3/3).
+// - Cutscene Secreta -> Final Secreto (`Final_Alternativo_Coxinhas.png`): quando Anna conclui o Quiz tendo coletado as 3 coxinhas (3/3) na mesma tentativa.
 
-import { GAME_WIDTH, GAME_HEIGHT, PALETTE, CUTSCENES } from "./config.js";
-import { audio } from "./audio.js";
-import { campaign, getCollectedCoxinhaCount, hasAllCoxinhas } from "./state.js";
-import { levelDebug } from "./level.js";
+import { GAME_WIDTH, GAME_HEIGHT, PALETTE, CUTSCENES } from "./config.js?v=6.4.0";
+import { audio } from "./audio.js?v=6.4.0";
+import { getCollectedCoxinhaCount, hasAllCoxinhas } from "./state.js?v=6.4.0";
+import { levelDebug } from "./level.js?v=6.4.0";
 
 // Intervalo mínimo (ms) entre avanços de fala para evitar que entradas repetidas pulem múltiplos diálogos.
 export const CUTSCENE_ADVANCE_COOLDOWN_MS = 220;
+
+// Transição discreta de entrada (fade-in) sem alterar o layout da cena.
+function addSceneFadeIn(k, duration = 0.28) {
+  let elapsed = 0;
+  const overlay = k.add([
+    k.rect(GAME_WIDTH, GAME_HEIGHT),
+    k.pos(0, 0),
+    k.color(0, 0, 0),
+    k.opacity(0.65),
+    k.z(50),
+  ]);
+  overlay.onUpdate(() => {
+    elapsed += k.dt();
+    const t = Math.min(1, elapsed / duration);
+    overlay.opacity = 0.65 * (1 - t);
+    if (t >= 1) k.destroy(overlay);
+  });
+}
 
 function registerCutsceneScene(k, def) {
   k.scene(def.id, (data = { score: 3 }) => {
@@ -24,6 +37,7 @@ function registerCutsceneScene(k, def) {
 
     // Mantém a trilha sonora contínua sem duplicar instâncias
     audio.playMusic();
+    addSceneFadeIn(k);
 
     // 1. Fundo e moldura temática da Cutscene
     k.add([k.rect(GAME_WIDTH, GAME_HEIGHT), k.pos(0, 0), k.color(...(isSecret ? [20, 16, 38] : PALETTE.bg))]);
@@ -46,80 +60,59 @@ function registerCutsceneScene(k, def) {
       k.color(...PALETTE.accentSuccess),
     ]);
 
-    // 2. Painel visual provisório da cena (aguardando ilustrações finais "tela de vitória" / "tela da coxinha")
+    // 2. Painel visual da cena (Etapa 6.3)
+    const panelX = 80;
+    const panelY = 90;
+    const panelW = GAME_WIDTH - 160;
+    const panelH = 290;
+
     k.add([
-      k.rect(GAME_WIDTH - 160, 290, { radius: 12 }),
-      k.pos(80, 90),
+      k.rect(panelW, panelH, { radius: 12 }),
+      k.pos(panelX, panelY),
       k.color(...(isSecret ? [34, 24, 58] : [20, 28, 46])),
       k.outline(3, isSecret ? [245, 170, 50] : PALETTE.annaBody),
     ]);
 
     if (isSecret) {
-      // Composição provisória: Restaurante Temático de Coxinhas
-      k.add([
-        k.rect(GAME_WIDTH - 200, 48, { radius: 8 }),
-        k.pos(100, 110),
-        k.color(92, 42, 132),
-        k.outline(2, [255, 224, 130]),
-      ]);
-      k.add([
-        k.text("★ RESTAURANTE TEMÁTICO DE COXINHAS ★", { size: 20, align: "center" }),
-        k.pos(k.center().x, 134),
-        k.anchor("center"),
-        k.color(255, 224, 130),
-      ]);
+      // Cutscene Secreta: integra a arte oficial Final_Alternativo_Coxinhas.png em escala uniforme e centralizada
+      const pad = 10;
+      const maxW = panelW - pad * 2;
+      const maxH = panelH - pad * 2;
+      const artScale = Math.min(maxW / 1672, maxH / 941);
+      const artW = 1672 * artScale;
+      const artH = 941 * artScale;
+      const artX = panelX + (panelW - artW) / 2;
+      const artY = panelY + (panelH - artH) / 2;
 
-      // Mesa/balcão estilizado com as 3 coxinhas douradas e Anna comemorando
       k.add([
-        k.rect(520, 18, { radius: 4 }),
-        k.pos(k.center().x, 310),
-        k.anchor("center"),
-        k.color(140, 82, 48),
+        k.sprite("ending_secreto_coxinhas", { width: artW, height: artH }),
+        k.pos(artX, artY),
+        k.z(2),
+        "cutsceneSecretArt",
       ]);
-      const annaSprite = k.add([
-        k.sprite("anna_direita", { width: 78, height: 78 }),
-        k.pos(k.center().x - 140, 255),
-        k.anchor("center"),
-      ]);
-      const coxSprites = [-20, 60, 140].map((offsetX, i) =>
-        k.add([
-          k.sprite("coxinha", { width: 48, height: 48 }),
-          k.pos(k.center().x + offsetX, 272),
-          k.anchor("center"),
-          { phaseOffset: i * 1.1 },
-        ])
-      );
-      let animT = 0;
-      annaSprite.onUpdate(() => {
-        animT += k.dt();
-        annaSprite.pos.y = 255 + Math.sin(animT * 4) * 4;
-        coxSprites.forEach((c) => {
-          c.pos.y = 272 + Math.sin(animT * 3.5 + c.phaseOffset) * 5;
-        });
-      });
     } else {
-      // Composição provisória: Pátio da Faculdade (Final Normal)
+      // Cutscene Normal: Pátio da Faculdade (coerente com ending_normal, sem pistas sobre coxinhas)
       k.add([
-        k.sprite("bg_faculdade", { quad: k.quad(0, 0.5, 1, 0.5), width: GAME_WIDTH - 200, height: 80 }),
-        k.pos(100, 280),
+        k.sprite("bg_faculdade", { quad: k.quad(0, 0.5, 1, 0.5), width: panelW - 40, height: 84 }),
+        k.pos(panelX + 20, panelY + 186),
+        k.z(1),
       ]);
       const annaNormal = k.add([
-        k.sprite("anna_costas", { width: 78, height: 78 }),
-        k.pos(k.center().x, 225),
+        k.sprite("anna_costas", { width: 84, height: 84 }),
+        k.pos(k.center().x, panelY + 148),
         k.anchor("center"),
+        k.z(2),
       ]);
       let animT = 0;
       annaNormal.onUpdate(() => {
         animT += k.dt();
-        annaNormal.pos.y = 225 + Math.sin(animT * 3) * 4;
+        annaNormal.pos.y = panelY + 148 + Math.sin(animT * 3) * 4;
       });
       k.add([
-        k.sprite("relogio_hud", { width: 40, height: 40 }),
-        k.pos(k.center().x - 140, 205),
-      ]);
-      k.add([
-        k.sprite("coxinha", { width: 38, height: 38 }),
-        k.pos(k.center().x + 110, 205),
+        k.sprite("relogio_hud", { width: 42, height: 42 }),
+        k.pos(k.center().x - 140, panelY + 128),
+        k.anchor("center"),
+        k.z(2),
       ]);
     }
 
@@ -179,6 +172,10 @@ function registerCutsceneScene(k, def) {
         levelId: def.id,
         cutsceneId: def.id,
         active: false,
+        hudAugusto: null,
+        hudKelly: null,
+        hudMateus: null,
+        hudVolumeSlider: null,
         endingType: def.endingType,
         endingPhase: "cutscene",
         cutsceneStep: stepIndex,
@@ -235,247 +232,211 @@ export function registerCutscenesAndEndings(k, { startCampaign }) {
   registerCutsceneScene(k, CUTSCENES.secreta);
 
   // -------------------------------------------------------------
-  // FINAL NORMAL ("ending_normal"): < 3 coxinhas coletadas
+  // FINAL NORMAL ("ending_normal" — Etapa 6.1: arte oficial Vitoria.png, 1672x941 px)
   // -------------------------------------------------------------
-  k.scene("ending_normal", (data = { score: 3 }) => {
-    const collected = getCollectedCoxinhaCount();
+  // Botão "JOGAR NOVAMENTE" medido por varredura de pixels da moldura na arte original:
+  // linhas horizontais em y = 864..868 e 921..925; colunas verticais em x = 581..585 e 1086..1090.
+  const VITORIA_REF = {
+    nativeWidth: 1672,
+    nativeHeight: 941,
+    button: { x: 581, y: 864, width: 510, height: 62 },
+  };
+
+  k.scene("ending_normal", () => {
+    let restarting = false;
+    let restartCount = 0;
+    let isHovering = false;
     const restartReadyAt = performance.now() + CUTSCENE_ADVANCE_COOLDOWN_MS;
     audio.playMusic();
+    addSceneFadeIn(k);
 
-    Object.assign(levelDebug, {
-      scene: "ending_normal",
-      levelId: "ending_normal",
-      active: false,
-      endingType: "normal",
-      endingPhase: "final",
-      coxinhasCollected: collected,
-      allCoxinhas: hasAllCoxinhas(),
-    });
+    const scale = Math.min(GAME_WIDTH / VITORIA_REF.nativeWidth, GAME_HEIGHT / VITORIA_REF.nativeHeight);
+    const drawW = VITORIA_REF.nativeWidth * scale;
+    const drawH = VITORIA_REF.nativeHeight * scale;
+    const ox = (GAME_WIDTH - drawW) / 2;
+    const oy = (GAME_HEIGHT - drawH) / 2;
 
-    k.add([k.rect(GAME_WIDTH, GAME_HEIGHT), k.pos(0, 0), k.color(15, 28, 48)]);
+    k.add([k.rect(GAME_WIDTH, GAME_HEIGHT), k.pos(0, 0), k.color(0, 0, 0), k.z(0)]);
+    k.add([k.sprite("ending_vitoria", { width: drawW, height: drawH }), k.pos(ox, oy), k.z(1), "endingArt"]);
 
-    // Moldura institucional de encerramento normal
-    k.add([
-      k.rect(GAME_WIDTH - 160, 560, { radius: 14 }),
-      k.pos(80, 80),
-      k.color(20, 32, 54),
-      k.outline(3, PALETTE.annaBody),
-    ]);
+    const btnX = ox + VITORIA_REF.button.x * scale;
+    const btnY = oy + VITORIA_REF.button.y * scale;
+    const btnW = VITORIA_REF.button.width * scale;
+    const btnH = VITORIA_REF.button.height * scale;
 
-    k.add([
-      k.sprite("anna_costas", { width: 84, height: 84 }),
-      k.pos(k.center().x, 165),
-      k.anchor("center"),
-    ]);
-
-    k.add([
-      k.text("FINAL NORMAL — APROVADA NO SEMESTRE!", { size: 40, align: "center" }),
-      k.pos(k.center().x, 255),
-      k.anchor("center"),
-      k.color(...PALETTE.accentSuccess),
-    ]);
-
-    k.add([
-      k.text(
-        `Anna venceu o trânsito e acertou as ${data.score ?? 3} questões da Prova Final com ${Math.ceil(campaign.timeLeft)}s restantes!`,
-        { size: 22, align: "center", width: GAME_WIDTH - 240 }
-      ),
-      k.pos(k.center().x, 325),
-      k.anchor("center"),
-      k.color(...PALETTE.textLight),
-    ]);
-
-    // Painel de status das coxinhas (mostrando que o Final Secreto ainda pode ser desbloqueado)
-    k.add([
-      k.rect(780, 122, { radius: 10 }),
-      k.pos(k.center().x, 426),
-      k.anchor("center"),
-      k.color(28, 38, 64),
-      k.outline(2, [92, 53, 138]),
-      "coxinhaHintBox",
-    ]);
-    k.add([
-      k.sprite("coxinha", { width: 34, height: 34 }),
-      k.pos(k.center().x - 278, 394),
-      k.anchor("center"),
-    ]);
-    k.add([
-      k.text(`COXINHAS COLETADAS NESTA TENTATIVA: ${collected}/3`, { size: 22 }),
-      k.pos(k.center().x + 22, 394),
-      k.anchor("center"),
-      k.color(255, 224, 130),
-    ]);
-    k.add([
-      k.text("Dica: colete as 3 coxinhas (Casa, Rua e Rua Final) na mesma partida para desbloquear o Final Secreto!", {
-        size: 16,
-        align: "center",
-        width: 620,
-        lineSpacing: 6,
-      }),
-      k.pos(k.center().x, 450),
-      k.anchor("center"),
-      k.color(180, 195, 225),
-      "coxinhaHintText",
-    ]);
-
-    // Botão Jogar Novamente
     const replayBtn = k.add([
-      k.rect(420, 60, { radius: 10 }),
-      k.pos(k.center().x, 545),
-      k.anchor("center"),
-      k.color(...PALETTE.annaBody),
-      k.outline(3, [224, 215, 247]),
+      k.rect(btnW, btnH, { radius: 6 }),
+      k.pos(btnX, btnY),
+      k.color(244, 162, 97),
+      k.opacity(0),
       k.area(),
+      k.z(2),
       "replayNormalBtn",
     ]);
-    k.add([
-      k.text("JOGAR NOVAMENTE [ENTER / ESPAÇO]", { size: 20 }),
-      k.pos(k.center().x, 545),
-      k.anchor("center"),
-      k.color(...PALETTE.textLight),
-    ]);
+
+    function syncDebug() {
+      Object.assign(levelDebug, {
+        scene: "ending_normal",
+        levelId: "ending_normal",
+        active: false,
+        hudAugusto: null,
+        hudKelly: null,
+        hudMateus: null,
+        hudVolumeSlider: null,
+        endingType: "normal",
+        endingPhase: "final",
+        coxinhasCollected: getCollectedCoxinhaCount(),
+        allCoxinhas: hasAllCoxinhas(),
+        endingState: {
+          sprite: "ending_vitoria",
+          assetFile: "Vitoria.png",
+          scale,
+          imageBox: { x: ox, y: oy, width: drawW, height: drawH },
+          buttonBox: {
+            x: Math.round(btnX),
+            y: Math.round(btnY),
+            width: Math.round(btnW),
+            height: Math.round(btnH),
+            centerX: Math.round(btnX + btnW / 2),
+            centerY: Math.round(btnY + btnH / 2),
+            hover: isHovering,
+            overlayOpacity: replayBtn.opacity,
+          },
+          showsCoxinhaInfo: false,
+          restarting,
+          restartCount,
+        },
+      });
+    }
+
+    replayBtn.onHoverUpdate(() => {
+      if (isHovering) return;
+      isHovering = true;
+      replayBtn.opacity = 0.16;
+      syncDebug();
+    });
+    replayBtn.onHoverEnd(() => {
+      isHovering = false;
+      replayBtn.opacity = 0;
+      syncDebug();
+    });
 
     function triggerReplay() {
-      if (performance.now() < restartReadyAt) return;
+      if (restarting || performance.now() < restartReadyAt) return;
+      restarting = true;
+      restartCount += 1;
+      syncDebug();
       startCampaign();
     }
 
     replayBtn.onClick(triggerReplay);
     k.onKeyPress("space", triggerReplay);
     k.onKeyPress("enter", triggerReplay);
+
+    syncDebug();
   });
 
   // -------------------------------------------------------------
-  // FINAL SECRETO ("ending_secreto"): 3/3 coxinhas na mesma tentativa
+  // FINAL SECRETO ("ending_secreto" — Etapa 6.2: arte oficial Final_Alternativo_Coxinhas.png, 1672x941 px)
   // -------------------------------------------------------------
-  k.scene("ending_secreto", (data = { score: 3 }) => {
-    const collected = getCollectedCoxinhaCount();
+  // Botão "JOGAR NOVAMENTE" medido por varredura de pixels da moldura na arte original:
+  // linhas horizontais em y = 864..868 e 921..925; colunas verticais em x = 581..585 e 1086..1090.
+  const SECRETO_REF = {
+    nativeWidth: 1672,
+    nativeHeight: 941,
+    button: { x: 581, y: 864, width: 510, height: 62 },
+  };
+
+  k.scene("ending_secreto", () => {
+    let restarting = false;
+    let restartCount = 0;
+    let isHovering = false;
     const restartReadyAt = performance.now() + CUTSCENE_ADVANCE_COOLDOWN_MS;
     audio.playMusic();
+    addSceneFadeIn(k);
 
-    Object.assign(levelDebug, {
-      scene: "ending_secreto",
-      levelId: "ending_secreto",
-      active: false,
-      endingType: "secreto",
-      endingPhase: "final",
-      coxinhasCollected: collected,
-      allCoxinhas: hasAllCoxinhas(),
-    });
+    const scale = Math.min(GAME_WIDTH / SECRETO_REF.nativeWidth, GAME_HEIGHT / SECRETO_REF.nativeHeight);
+    const drawW = SECRETO_REF.nativeWidth * scale;
+    const drawH = SECRETO_REF.nativeHeight * scale;
+    const ox = (GAME_WIDTH - drawW) / 2;
+    const oy = (GAME_HEIGHT - drawH) / 2;
 
-    // Fundo especial violeta-dourado do Restaurante Temático de Coxinhas
-    k.add([k.rect(GAME_WIDTH, GAME_HEIGHT), k.pos(0, 0), k.color(24, 14, 42)]);
+    k.add([k.rect(GAME_WIDTH, GAME_HEIGHT), k.pos(0, 0), k.color(0, 0, 0), k.z(0)]);
+    k.add([k.sprite("ending_secreto_coxinhas", { width: drawW, height: drawH }), k.pos(ox, oy), k.z(1), "endingSecretArt"]);
 
-    k.add([
-      k.rect(GAME_WIDTH - 140, 580, { radius: 16 }),
-      k.pos(70, 70),
-      k.color(38, 22, 66),
-      k.outline(4, [245, 170, 50]),
-    ]);
+    const btnX = ox + SECRETO_REF.button.x * scale;
+    const btnY = oy + SECRETO_REF.button.y * scale;
+    const btnW = SECRETO_REF.button.width * scale;
+    const btnH = SECRETO_REF.button.height * scale;
 
-    // Faixa dourada superior de recompensa secreta
-    k.add([
-      k.rect(680, 44, { radius: 8 }),
-      k.pos(k.center().x, 118),
-      k.anchor("center"),
-      k.color(96, 44, 140),
-      k.outline(2, [255, 224, 130]),
-    ]);
-    k.add([
-      k.text("★ FINAL SECRETO DESBLOQUEADO — MESTRA DAS COXINHAS ★", { size: 20, align: "center" }),
-      k.pos(k.center().x, 118),
-      k.anchor("center"),
-      k.color(255, 224, 130),
-    ]);
-
-    // Composição central: Anna + 3 coxinhas douradas animadas
-    k.add([
-      k.sprite("anna_direita", { width: 84, height: 84 }),
-      k.pos(k.center().x - 120, 210),
-      k.anchor("center"),
-    ]);
-    [-20, 45, 110].forEach((dx, idx) => {
-      const c = k.add([
-        k.sprite("coxinha", { width: 52, height: 52 }),
-        k.pos(k.center().x + dx, 215),
-        k.anchor("center"),
-      ]);
-      let t = idx * 0.9;
-      c.onUpdate(() => {
-        t += k.dt();
-        c.pos.y = 215 + Math.sin(t * 4) * 5;
-      });
-    });
-
-    k.add([
-      k.text("BANQUETE NO RESTAURANTE TEMÁTICO DE COXINHAS!", { size: 34, align: "center" }),
-      k.pos(k.center().x, 295),
-      k.anchor("center"),
-      k.color(255, 224, 130),
-    ]);
-
-    k.add([
-      k.text(
-        `Jornada 100% perfeita! Anna coletou todas as 3 coxinhas na mesma tentativa, venceu o relógio (${Math.ceil(campaign.timeLeft)}s restantes) e gabaritou as ${data.score ?? 3} questões da Prova Final!`,
-        { size: 21, align: "center", width: GAME_WIDTH - 240 }
-      ),
-      k.pos(k.center().x, 360),
-      k.anchor("center"),
-      k.color(...PALETTE.textLight),
-    ]);
-
-    // Card de conquistas desbloqueadas
-    k.add([
-      k.rect(960, 96, { radius: 10 }),
-      k.pos(k.center().x, 448),
-      k.anchor("center"),
-      k.color(26, 16, 48),
-      k.outline(2, [76, 201, 144]),
-    ]);
-    k.add([
-      k.text("CONQUISTA ESPECIAL: [✓] Casa   [✓] Rua   [✓] Rua Final   —   3/3 COXINHAS DOURADAS", {
-        size: 18,
-        align: "center",
-        width: 920,
-      }),
-      k.pos(k.center().x, 432),
-      k.anchor("center"),
-      k.color(...PALETTE.accentSuccess),
-    ]);
-    k.add([
-      k.text("Anna celebra o fim do semestre com rodízio livre de coxinhas douradas!", {
-        size: 17,
-        align: "center",
-      }),
-      k.pos(k.center().x, 466),
-      k.anchor("center"),
-      k.color(255, 224, 130),
-    ]);
-
-    // Botão Jogar Novamente
     const replaySecretBtn = k.add([
-      k.rect(440, 60, { radius: 10 }),
-      k.pos(k.center().x, 555),
-      k.anchor("center"),
-      k.color(196, 122, 24),
-      k.outline(3, [255, 243, 218]),
+      k.rect(btnW, btnH, { radius: 6 }),
+      k.pos(btnX, btnY),
+      k.color(244, 162, 97),
+      k.opacity(0),
       k.area(),
+      k.z(2),
       "replaySecretBtn",
     ]);
-    k.add([
-      k.text("JOGAR NOVAMENTE [ENTER / ESPAÇO]", { size: 20 }),
-      k.pos(k.center().x, 555),
-      k.anchor("center"),
-      k.color(255, 255, 255),
-    ]);
+
+    function syncSecretDebug() {
+      Object.assign(levelDebug, {
+        scene: "ending_secreto",
+        levelId: "ending_secreto",
+        active: false,
+        hudAugusto: null,
+        hudKelly: null,
+        hudMateus: null,
+        hudVolumeSlider: null,
+        endingType: "secreto",
+        endingPhase: "final",
+        coxinhasCollected: getCollectedCoxinhaCount(),
+        allCoxinhas: hasAllCoxinhas(),
+        endingState: {
+          sprite: "ending_secreto_coxinhas",
+          assetFile: "Final_Alternativo_Coxinhas.png",
+          scale,
+          imageBox: { x: ox, y: oy, width: drawW, height: drawH },
+          buttonBox: {
+            x: Math.round(btnX),
+            y: Math.round(btnY),
+            width: Math.round(btnW),
+            height: Math.round(btnH),
+            centerX: Math.round(btnX + btnW / 2),
+            centerY: Math.round(btnY + btnH / 2),
+            hover: isHovering,
+            overlayOpacity: replaySecretBtn.opacity,
+          },
+          restarting,
+          restartCount,
+        },
+      });
+    }
+
+    replaySecretBtn.onHoverUpdate(() => {
+      if (isHovering) return;
+      isHovering = true;
+      replaySecretBtn.opacity = 0.16;
+      syncSecretDebug();
+    });
+    replaySecretBtn.onHoverEnd(() => {
+      isHovering = false;
+      replaySecretBtn.opacity = 0;
+      syncSecretDebug();
+    });
 
     function triggerSecretReplay() {
-      if (performance.now() < restartReadyAt) return;
+      if (restarting || performance.now() < restartReadyAt) return;
+      restarting = true;
+      restartCount += 1;
+      syncSecretDebug();
       startCampaign();
     }
 
     replaySecretBtn.onClick(triggerSecretReplay);
     k.onKeyPress("space", triggerSecretReplay);
     k.onKeyPress("enter", triggerSecretReplay);
+
+    syncSecretDebug();
   });
 }
